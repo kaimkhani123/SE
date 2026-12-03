@@ -53,7 +53,7 @@
 ### DEC-005: Technology Stack Selection
 
 - **Date:** 2026-12-03
-- **Status:** Proposed — Awaiting PM Approval
+- **Status:** Accepted
 - **Context:** Need to select the full technology stack before implementation begins.
 - **Decision:** Proposed stack: Next.js 14+ (App Router, TypeScript), PostgreSQL (via Supabase or Neon), NextAuth.js for auth, Vercel for deployment, Claude API for AI features.
 - **Alternatives Considered:** See Phase 1 backlog for evaluation.

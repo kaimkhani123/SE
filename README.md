@@ -1,10 +1,16 @@
-# Project Name
+# DeliveryPilot
 
-> Replace this with your project name and a one-line description.
+AI-powered Project Management Automation System.
 
 ## Overview
 
-This is a general-purpose software engineering environment built for reuse across different project types. It includes a standardized project structure, development workflow, coding standards, and an agent management framework for Claude Code.
+DeliveryPilot is a PMO (Project Management Office) application that helps manage ERP implementations, software projects, teams, tasks, meetings, client communication, reporting, risks, and project delivery through intelligent automation and AI-assisted decision-making.
+
+## Product Identity
+
+- **Product:** DeliveryPilot
+- **Dashboard:** PMO Dashboard
+- **Workspace:** Abdullah's Workspace
 
 ## Project Structure
 
@@ -13,7 +19,7 @@ This is a general-purpose software engineering environment built for reuse acros
 ├── docs/             — Project documentation
 ├── src/              — Source code
 ├── tests/            — Test files
-├── database/         — Database schemas, migrations, seeds
+├── database/         — Schemas, migrations, seeds
 ├── scripts/          — Utility and automation scripts
 ├── .github/          — GitHub workflows and templates
 ├── CLAUDE.md         — Claude Code operating instructions
@@ -23,36 +29,37 @@ This is a general-purpose software engineering environment built for reuse acros
 
 ## Getting Started
 
+> Technology stack not yet selected. Update this section after Phase 1.
+
 1. Clone this repository.
 2. Copy `.env.example` to `.env` and fill in your values.
-3. Install dependencies (varies by stack — update this section when chosen).
-4. Read `docs/PROJECT-OVERVIEW.md` for project context.
-5. Check `docs/TASK-TRACKER.md` for current work status.
-
-## Development Workflow
-
-This project follows the **Loop Engineering Workflow**:
-
-**Understand → Plan → Build → Test → Review → Improve → Document**
-
-See `CLAUDE.md` for full details.
+3. Install dependencies (TBD).
+4. Run database migrations (TBD).
+5. Start the development server (TBD).
 
 ## Documentation
 
 | Document | Purpose |
 |----------|---------|
-| `docs/PROJECT-OVERVIEW.md` | Project background and goals |
-| `docs/REQUIREMENTS.md` | Functional and non-functional requirements |
-| `docs/ARCHITECTURE.md` | System architecture and design |
-| `docs/DEVELOPMENT-PLAN.md` | Implementation roadmap |
-| `docs/TASK-TRACKER.md` | Current task status |
-| `docs/DECISIONS-LOG.md` | Technical and architectural decisions |
-| `docs/RISK-REGISTER.md` | Identified risks and mitigations |
-| `docs/TEST-PLAN.md` | Testing strategy |
-| `docs/TEST-RESULTS.md` | Test execution results |
-| `docs/DEPLOYMENT-GUIDE.md` | Deployment procedures |
-| `docs/PROJECT-LOG.md` | Development history and milestones |
+| [PROJECT-OVERVIEW](docs/PROJECT-OVERVIEW.md) | Product goals and scope |
+| [REQUIREMENTS](docs/REQUIREMENTS.md) | Functional and non-functional requirements |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | System design and technology choices |
+| [DEVELOPMENT-PLAN](docs/DEVELOPMENT-PLAN.md) | Prioritized implementation roadmap |
+| [TASK-TRACKER](docs/TASK-TRACKER.md) | Current task status |
+| [DECISIONS-LOG](docs/DECISIONS-LOG.md) | Technical and architectural decisions |
+| [AI-MODEL-STRATEGY](docs/AI-MODEL-STRATEGY.md) | Claude model allocation and rules |
+| [AI-AGENT-SPECIFICATION](docs/AI-AGENT-SPECIFICATION.md) | Agent architecture and responsibilities |
+| [AUTOMATION-WORKFLOWS](docs/AUTOMATION-WORKFLOWS.md) | PM automation workflow definitions |
+| [ODOO-INTEGRATION](docs/ODOO-INTEGRATION.md) | Odoo integration specification |
+| [DEPLOYMENT-GUIDE](docs/DEPLOYMENT-GUIDE.md) | Deployment procedures |
+| [RISK-REGISTER](docs/RISK-REGISTER.md) | Identified risks and mitigations |
 
-## License
+## Development Workflow
 
-Specify your license here.
+**Understand → Plan → Build → Test → Review → Improve → Document**
+
+See [CLAUDE.md](CLAUDE.md) for details.
+
+## Status
+
+Stage A (Audit & Documentation) complete. Awaiting PM approval for Stage B (Implementation).

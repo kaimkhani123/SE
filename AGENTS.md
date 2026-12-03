@@ -1,78 +1,48 @@
-# Agent Management Framework
+# Agent Management Framework — DeliveryPilot
 
 ## Overview
 
-This project uses a hybrid agent management model. The Lead Agent coordinates work, the Project Manager (human) controls priorities, and specialized agents handle domain-specific tasks.
+DeliveryPilot uses a hybrid agent management model. The Project Manager (Abdullah) controls priorities and approvals, the Lead Agent coordinates work, and specialized agents handle domain-specific tasks.
 
-## Management Model
+## Active Agents
 
-### Roles
+| Agent | Model | File | Purpose |
+|-------|-------|------|---------|
+| Lead Agent | Opus | `.claude/agents/lead-agent.md` | Coordinates all work, delegates, reviews, reports |
+| Solution Architect | Opus | `.claude/agents/solution-architect.md` | Architecture, scalability, security analysis |
+| Lead Developer | Sonnet | `.claude/agents/lead-developer.md` | Feature implementation, testing, bug fixes |
+| Project Analyst | Haiku/Sonnet | `.claude/agents/project-analyst.md` | Requirements analysis, task decomposition |
+| QA Agent | Sonnet | `.claude/agents/qa-agent.md` | Code review, test execution, validation |
+| Integration Agent | Sonnet | `.claude/agents/integration-agent.md` | Odoo, Gmail, external service integrations |
 
-- **Project Manager (Human)** — Sets priorities, approves high-impact changes, makes final decisions.
-- **Lead Agent** — Coordinates work, delegates tasks, reviews outputs, reports progress.
-- **Specialized Agents** — Handle specific technical domains (created as needed).
+## Management Principles
 
-### Principles
+1. **PM controls priorities** — Abdullah sets direction and approves high-impact work.
+2. **Lead Agent coordinates** — Breaks tasks, delegates, reviews, integrates.
+3. **Agents work independently** within their defined scope.
+4. **Reuse before creating** — No new agents without clear justification.
+5. **No overlapping responsibilities** — Each agent has a distinct domain.
+6. **No consequential actions without approval** — Agents cannot deploy, send communications, or modify production data independently.
 
-1. The Lead Agent understands project requirements before delegating.
-2. Independent tasks may run in parallel.
-3. High-impact changes require explicit Project Manager approval.
-4. Existing agents are reused before creating new ones.
-5. Each agent has an independent scope of work — no overlapping responsibilities.
+## Task Delegation Flow
 
-## Lead Agent Responsibilities
-
-1. Understand project requirements and constraints.
-2. Identify required technical responsibilities for each task.
-3. Recommend specialized agents when workload justifies them.
-4. Prepare separate scopes of work for each agent.
-5. Define deliverables and acceptance criteria.
-6. Identify dependencies between tasks.
-7. Delegate approved tasks to appropriate agents.
-8. Review agent outputs for quality and correctness.
-9. Coordinate testing and integration across agent work.
-10. Report progress to the Project Manager.
-
-## Agent Definitions
-
-All agent definitions are stored in `.claude/agents/`.
-
-### Required Fields for Each Agent
-
-```yaml
-name: agent-name
-description: What this agent does
-scope: Specific responsibilities and boundaries
-inputs: What it needs to start work
-outputs: What it delivers
-acceptance_criteria: How to verify the work is complete
-dependencies: Other agents or resources it depends on
+```
+PM (Abdullah) ──► Lead Agent ──► Specialist Agents
+                     │                    │
+                     └── Reviews ◄────────┘
+                     │
+                     └── Reports ──► PM
 ```
 
-### When to Create a New Agent
+## When to Create a New Agent
 
 - A distinct technical domain requires specialized knowledge.
 - Workload justifies parallel execution.
-- Responsibilities cannot be covered by an existing agent.
-- The scope can be clearly defined without overlapping others.
+- The scope does not overlap with any existing agent.
+- The agent can be clearly defined with purpose, scope, inputs, and outputs.
 
-### When NOT to Create a New Agent
+## Documentation
 
-- An existing agent already covers the responsibility.
-- The task is a one-off that doesn't justify a persistent agent.
-- The scope would duplicate or conflict with another agent.
-
-## Current Agents
-
-No specialized agents have been created yet. This is a general environment setup. Agents will be added when project-specific requirements are defined.
-
-## Task Delegation Workflow
-
-1. Lead Agent receives a task or requirement.
-2. Lead Agent breaks it into subtasks with clear scope.
-3. Lead Agent identifies which agent (or new agent) handles each subtask.
-4. Project Manager approves the delegation plan for high-impact work.
-5. Agents execute their scoped work independently.
-6. Lead Agent reviews all outputs.
-7. Lead Agent integrates and validates the combined result.
-8. Lead Agent reports completion and any issues to the Project Manager.
+- Full agent specifications: `docs/AI-AGENT-SPECIFICATION.md`
+- Model strategy: `docs/AI-MODEL-STRATEGY.md`
+- Token efficiency: `docs/TOKEN-EFFICIENCY.md`

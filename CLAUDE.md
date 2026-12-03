@@ -1,17 +1,48 @@
-# Claude Code — Project Instructions
+# Claude Code — DeliveryPilot Project Instructions
 
-## Purpose
+## Product Identity
 
-This is a general-purpose software engineering environment. It provides a reusable project structure, development workflow, coding standards, and agent management framework that can be adapted to any project type.
+- **Product:** DeliveryPilot
+- **Dashboard:** PMO Dashboard
+- **Workspace:** Abdullah's Workspace
+- **Objective:** AI-powered Project Management Automation System for ERP implementations, software projects, AI projects, teams, tasks, meetings, client communication, reporting, risks, and project delivery.
 
 ## Operating Instructions
 
 - Read this file at the start of every conversation.
 - Check `docs/TASK-TRACKER.md` for current work status before starting new tasks.
-- Check `docs/DECISIONS-LOG.md` before making architectural choices — a prior decision may already cover it.
+- Check `docs/DECISIONS-LOG.md` before making architectural choices.
 - Follow the Loop Engineering Workflow (Understand → Plan → Build → Test → Review → Improve → Document).
 - Work incrementally. Do not implement large changes in a single step.
 - Ask for approval before high-impact changes (architecture, database schema, deployments, destructive operations).
+
+## Model Strategy
+
+See `docs/AI-MODEL-STRATEGY.md` for full details.
+
+- **Default (Sonnet 5.5):** Feature development, integrations, testing, code review.
+- **Lightweight (Haiku 5.5):** Classification, extraction, summaries, formatting.
+- **Complex (Opus 5.5):** Architecture, security reviews, difficult debugging, major decisions.
+- Do not use Opus for routine edits. Do not use Haiku for critical decisions.
+- Do not auto-escalate to a more expensive model on failure — diagnose first.
+
+## Agent Strategy
+
+See `docs/AI-AGENT-SPECIFICATION.md` and `AGENTS.md` for details.
+
+- Agent definitions are in `.claude/agents/`.
+- The Lead Agent coordinates all delegated work.
+- Do not create new agents without justification — reuse existing ones.
+- Agents must not perform consequential production actions without approval.
+
+## Token Efficiency
+
+See `docs/TOKEN-EFFICIENCY.md` for the full policy.
+
+- Do not read the entire repository repeatedly — use targeted searches.
+- Do not duplicate rules across files — reference them.
+- Load only files relevant to the current task.
+- End each task with a concise report: work done, files changed, tests run, issues, next step.
 
 ## Engineering Workflow
 
@@ -31,63 +62,42 @@ This is a general-purpose software engineering environment. It provides a reusab
 - Avoid premature abstraction — prefer clarity over cleverness.
 - No dead code, no commented-out blocks left in production code.
 - Handle errors at system boundaries; trust internal code paths.
+- Maintain type safety throughout.
 
-## Security Expectations
+## Security
 
 - Never commit secrets, credentials, API keys, or tokens.
 - Use environment variables for all sensitive configuration.
-- Validate all external input (user input, API responses, file uploads).
-- Follow OWASP Top 10 guidelines.
-- Review dependencies for known vulnerabilities before adding them.
+- Validate all external input. Follow OWASP Top 10.
+- OAuth tokens stored server-side only. Never in frontend bundles or logs.
+- See `.claude/rules/03-security.md` for full security rules.
 
-## Testing Expectations
+## Approval Requirements
 
-- Write tests for new features and bug fixes.
-- Tests must be deterministic and independent.
-- Maintain a test plan in `docs/TEST-PLAN.md`.
-- Record test results in `docs/TEST-RESULTS.md`.
-- Do not ship code that fails existing tests.
+Require explicit human approval before:
 
-## Documentation Requirements
+- Production deployment
+- Sending external emails or messages
+- Creating or changing consequential production records
+- Reassigning important tasks or changing deadlines/scope
+- Deleting records
+- Modifying production Odoo data
+- Changes to authentication/authorization logic
+- Destructive git operations
+- CI/CD pipeline modifications
 
-- Keep `docs/PROJECT-OVERVIEW.md` current with project scope and goals.
-- Log architectural and technical decisions in `docs/DECISIONS-LOG.md`.
-- Track all tasks in `docs/TASK-TRACKER.md`.
-- Record development milestones in `docs/PROJECT-LOG.md`.
-- Update `README.md` when setup steps or usage changes.
+## Git and Deployment
 
-## Git Standards
+- Production branch: `main`
+- Staging: Vercel Preview with separate staging database
+- Production deployment: manual approval required
+- One logical change per commit. Feature branches for new work.
+- See `docs/DEPLOYMENT-GUIDE.md` for deployment procedures.
 
-- Write clear, descriptive commit messages.
-- One logical change per commit.
-- Use feature branches for new work.
-- Do not force-push to shared branches.
-- Do not commit generated files, build outputs, or dependencies.
-- Review `git status` before every commit.
+## Documentation
 
-## Project Approval Requirements
-
-The following require explicit human approval before execution:
-
-- Changes to database schema in production
-- Deployment to staging or production
-- Destructive git operations (force push, hard reset, branch deletion)
-- Adding new external service integrations
-- Changes to authentication or authorization logic
-- Modifications to CI/CD pipelines
-
-## Agent Management
-
-- Agent definitions are stored in `.claude/agents/`.
-- The Lead Agent coordinates all delegated work.
-- Do not create new agents without justification — reuse existing ones.
-- Each agent must have a defined scope, deliverables, and acceptance criteria.
-- See `AGENTS.md` for the full agent management framework.
-
-## Rules
-
-Engineering rules are stored in `.claude/rules/` and are loaded automatically. They cover code quality, security, architecture, testing, git practices, and more.
-
-## Skills
-
-Reusable workflow skills are stored in `.claude/skills/`. Use them for standardized processes like feature development, testing, code review, and documentation.
+- Project docs are in `docs/`. Update them as implementation changes.
+- Do not create duplicate documentation files.
+- Reference detailed docs instead of copying content.
+- Engineering rules: `.claude/rules/` (auto-loaded).
+- Workflow skills: `.claude/skills/`.

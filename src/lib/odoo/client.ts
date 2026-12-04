@@ -32,45 +32,108 @@ export class OdooClient {
   }
 
   private parseXmlValue(xml: string): unknown {
-    const intMatch = xml.match(/<int>(-?\d+)<\/int>/);
-    if (intMatch) return parseInt(intMatch[1]);
+    const s = xml.trim();
 
-    const boolMatch = xml.match(/<boolean>([01])<\/boolean>/);
-    if (boolMatch) return boolMatch[1] === "1";
+    const innerContent = s.replace(/^<value>\s*/, "").replace(/\s*<\/value>$/, "").trim();
 
-    const strMatch = xml.match(/<string>([\s\S]*?)<\/string>/);
-    if (strMatch) return strMatch[1].replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+    if (innerContent.startsWith("<struct>")) {
+      const obj: Record<string, unknown> = {};
+      const inner = this.extractTag(s, "struct");
+      if (inner) {
+        for (const member of this.splitTags(inner, "member")) {
+          const nameMatch = member.match(/<name>([\s\S]*?)<\/name>/);
+          if (!nameMatch) continue;
+          const valBlocks = this.splitValueTags(member);
+          if (valBlocks.length > 0) {
+            obj[nameMatch[1]] = this.parseXmlValue(valBlocks[0]);
+          }
+        }
+      }
+      return obj;
+    }
 
-    const dblMatch = xml.match(/<double>([\d.+-]+)<\/double>/);
-    if (dblMatch) return parseFloat(dblMatch[1]);
-
-    if (xml.includes("<array>")) {
+    if (innerContent.startsWith("<array>")) {
       const values: unknown[] = [];
-      const dataMatch = xml.match(/<data>([\s\S]*?)<\/data>/);
-      if (dataMatch) {
-        const valRegex = /<value>([\s\S]*?)<\/value>/g;
-        let m;
-        while ((m = valRegex.exec(dataMatch[1])) !== null) {
-          values.push(this.parseXmlValue(m[0]));
+      const dataInner = this.extractTag(s, "data");
+      if (dataInner) {
+        for (const valBlock of this.splitValueTags(dataInner)) {
+          values.push(this.parseXmlValue(valBlock));
         }
       }
       return values;
     }
 
-    if (xml.includes("<struct>")) {
-      const obj: Record<string, unknown> = {};
-      const memberRegex = /<member>\s*<name>([\s\S]*?)<\/name>\s*<value>([\s\S]*?)<\/value>\s*<\/member>/g;
-      let m;
-      while ((m = memberRegex.exec(xml)) !== null) {
-        obj[m[1]] = this.parseXmlValue(`<value>${m[2]}</value>`);
-      }
-      return obj;
+    if (innerContent.startsWith("<int>") || innerContent.startsWith("<i4>")) {
+      const m = innerContent.match(/^<(?:int|i4)>(-?\d+)<\/(?:int|i4)>$/);
+      if (m) return parseInt(m[1]);
     }
 
-    const fallback = xml.match(/<value>([\s\S]*?)<\/value>/);
-    if (fallback) return fallback[1].trim();
+    if (innerContent.startsWith("<boolean>")) {
+      const m = innerContent.match(/^<boolean>([01])<\/boolean>$/);
+      if (m) return m[1] === "1";
+    }
 
-    return xml;
+    if (innerContent.startsWith("<double>")) {
+      const m = innerContent.match(/^<double>([\d.eE+-]+)<\/double>$/);
+      if (m) return parseFloat(m[1]);
+    }
+
+    if (innerContent.startsWith("<string>")) {
+      const m = innerContent.match(/^<string>([\s\S]*)<\/string>$/);
+      if (m) return m[1].replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+    }
+
+    if (/^-?\d+$/.test(innerContent)) return parseInt(innerContent);
+
+    return innerContent || s;
+  }
+
+  private extractTag(xml: string, tag: string): string | null {
+    const open = `<${tag}>`;
+    const close = `</${tag}>`;
+    const start = xml.indexOf(open);
+    if (start === -1) return null;
+    const end = xml.lastIndexOf(close);
+    if (end === -1) return null;
+    return xml.slice(start + open.length, end);
+  }
+
+  private splitValueTags(xml: string): string[] {
+    return this.splitTags(xml, "value");
+  }
+
+  private splitTags(xml: string, tag: string): string[] {
+    const results: string[] = [];
+    const open = `<${tag}>`;
+    const openAlt = `<${tag} `;
+    const close = `</${tag}>`;
+    let pos = 0;
+    while (pos < xml.length) {
+      let start = xml.indexOf(open, pos);
+      if (start === -1) {
+        start = xml.indexOf(openAlt, pos);
+        if (start === -1) break;
+      }
+      let depth = 1;
+      let i = start + open.length;
+      while (i < xml.length && depth > 0) {
+        const nextOpen = xml.indexOf(open, i);
+        const nextClose = xml.indexOf(close, i);
+        if (nextClose === -1) break;
+        if (nextOpen !== -1 && nextOpen < nextClose) {
+          depth++;
+          i = nextOpen + open.length;
+        } else {
+          depth--;
+          if (depth === 0) {
+            results.push(xml.slice(start, nextClose + close.length));
+          }
+          i = nextClose + close.length;
+        }
+      }
+      pos = i;
+    }
+    return results;
   }
 
   private async xmlRpc(endpoint: string, method: string, params: unknown[]): Promise<unknown> {
@@ -91,9 +154,15 @@ export class OdooClient {
       throw new Error(`Odoo Fault: ${faultStr}`);
     }
 
-    const resultMatch = text.match(/<params>\s*<param>\s*<value>([\s\S]*?)<\/value>\s*<\/param>\s*<\/params>/);
-    if (!resultMatch) throw new Error("Invalid XML-RPC response");
-    return this.parseXmlValue(`<value>${resultMatch[1]}</value>`);
+    const paramStart = text.indexOf("<param>");
+    const paramEnd = text.lastIndexOf("</param>");
+    if (paramStart === -1 || paramEnd === -1) throw new Error("Invalid XML-RPC response");
+    const paramContent = text.slice(paramStart + 7, paramEnd).trim();
+    const valStart = paramContent.indexOf("<value>");
+    const valEnd = paramContent.lastIndexOf("</value>");
+    if (valStart === -1 || valEnd === -1) throw new Error("No value in XML-RPC response");
+    const fullValue = paramContent.slice(valStart, valEnd + 8);
+    return this.parseXmlValue(fullValue);
   }
 
   async authenticate(): Promise<number> {

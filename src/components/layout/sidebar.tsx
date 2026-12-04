@@ -12,6 +12,7 @@ const navItems = [
   { href: "/meetings", label: "Meetings", icon: "calendar" },
   { href: "/reports", label: "Reports", icon: "bar-chart" },
   { href: "/approvals", label: "Approvals", icon: "shield" },
+  { href: "/agents", label: "AI Agents", icon: "cpu" },
   { href: "/integrations", label: "Integrations", icon: "link" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];
@@ -26,6 +27,7 @@ const iconMap: Record<string, string> = {
   "bar-chart": "📊",
   shield: "🛡",
   link: "🔗",
+  cpu: "🤖",
   settings: "⚙",
 };
 

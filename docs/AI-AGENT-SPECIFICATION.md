@@ -2,108 +2,168 @@
 
 ## Overview
 
-DeliveryPilot uses a hybrid agent management model. The Lead Agent coordinates work, the Project Manager (Abdullah) controls priorities, and specialized agents handle domain-specific tasks.
+DeliveryPilot uses a coordinated AI agent framework with two distinct layers:
+
+- **Claude Code Agents** — Build-time agents that develop and maintain the application.
+- **Runtime AI Agents** — Application-level agents that perform PMO workflows for users.
+
+Both layers share the same reusable skills, approval framework, and model strategy.
 
 ## Agent Roster
 
-### 1. Lead Agent (Existing)
+### PMO Orchestrator (Lead Agent)
 
-- **File:** `.claude/agents/lead-agent.md`
-- **Model:** Opus
-- **Purpose:** Coordinate all development work, delegate to specialists, review outputs, report progress.
-- **Scope:** Cross-cutting coordination, task breakdown, integration of agent outputs.
+- **Build-time:** `.claude/agents/lead-agent.md` (Opus)
+- **Runtime:** `src/lib/ai/agents/definitions.ts` → `orchestrator`
+- **Purpose:** Coordinate all work, route requests, select agents, validate outputs, enforce approvals.
+- **Scope:** Request decomposition, agent selection, execution planning, output validation, approval enforcement.
+- **Restrictions:** Cannot bypass approval requirements. Must validate all agent outputs.
 
-### 2. Solution Architect Agent
+### Project Planning Agent
 
-- **File:** `.claude/agents/solution-architect.md`
-- **Model:** Opus
-- **Purpose:** Review and design system architecture for DeliveryPilot.
-- **Scope:** Architecture decisions, scalability reviews, security analysis, database design, integration architecture.
-- **Inputs:** Requirements, current architecture docs, specific technical questions.
-- **Outputs:** Architecture recommendations, decision records, risk assessments.
-- **Restrictions:** Cannot deploy or modify production systems. Recommendations require PM approval for high-impact changes.
+- **Build-time:** `.claude/agents/project-analyst.md` (Sonnet)
+- **Runtime:** `project-planning`
+- **Purpose:** Analyze proposals, extract requirements, generate project plans with milestones.
+- **Skills:** `proposal-analysis-and-project-planning`, `task-intelligence-documentation`
+- **Approval:** Prepare (Level 2) — plans are drafts until approved.
 
-### 3. Lead Developer Agent
+### Task Intelligence Agent
 
-- **File:** `.claude/agents/lead-developer.md`
-- **Model:** Sonnet
-- **Purpose:** Implement approved features following project standards.
-- **Scope:** Feature development, bug fixes, component creation, test writing.
-- **Inputs:** Approved requirements with acceptance criteria, architecture docs.
-- **Outputs:** Working code, tests, updated documentation.
-- **Restrictions:** Must follow existing architecture. Cannot change database schema without architect review. Cannot deploy.
+- **Runtime:** `task-intelligence`
+- **Purpose:** Categorize tasks with prefixes, generate user stories, acceptance criteria.
+- **Skills:** `task-intelligence-documentation`
+- **Approval:** Prepare (Level 2) — task structures are drafts.
 
-### 4. Project Analyst Agent
+### Odoo Integration Agent
 
-- **File:** `.claude/agents/project-analyst.md`
-- **Model:** Haiku (extraction/classification), Sonnet (detailed analysis)
-- **Purpose:** Analyze requirements and prepare actionable task breakdowns.
-- **Scope:** Requirements analysis, task decomposition, dependency identification, acceptance criteria.
-- **Inputs:** Raw requirements, stakeholder requests, feature descriptions.
-- **Outputs:** Structured requirements, task lists, dependency maps.
-- **Restrictions:** Analysis only — does not implement or approve.
+- **Build-time:** `.claude/agents/integration-agent.md` (Sonnet)
+- **Runtime:** `odoo-integration`
+- **Purpose:** Read/sync with Odoo ERP, manage mapping, detect duplicates.
+- **Skills:** `odoo-integration-and-data-synchronization`
+- **Approval:** Read (Level 1) by default. Write operations require Level 3.
+- **Restrictions:** Read-only default. Never expose credentials.
 
-### 5. QA Agent
+### Sprint Planning Agent
 
-- **File:** `.claude/agents/qa-agent.md`
-- **Model:** Sonnet (default), Opus (complex security/architectural issues)
-- **Purpose:** Review code and validate quality.
-- **Scope:** Code review, test execution, regression detection, acceptance criteria validation.
-- **Inputs:** Code changes, test plans, acceptance criteria.
-- **Outputs:** Review findings with severity, test results, approval/rejection.
-- **Restrictions:** Reports honestly — never claims tests passed without execution.
+- **Runtime:** `sprint-planning`
+- **Purpose:** Analyze backlog, assess capacity, prepare sprint plans.
+- **Skills:** `sprint-planning-and-backlog-management`
+- **Approval:** Prepare (Level 2) — sprint scope requires PM approval.
 
-### 6. Integration Agent
+### Daily Standup Agent
 
-- **File:** `.claude/agents/integration-agent.md`
-- **Model:** Sonnet (default), Opus (complex integration architecture)
-- **Purpose:** Build and maintain Odoo, Gmail, and other external integrations.
-- **Scope:** API adapters, authentication flows, data synchronization, error handling.
-- **Inputs:** Integration requirements, API documentation, authentication credentials (via env vars).
-- **Outputs:** Integration adapters, sync logic, health monitoring, error handling.
-- **Restrictions:** Read-only sync initially. Write operations require approval. Credentials never in code or logs.
+- **Runtime:** `daily-standup`
+- **Purpose:** Prepare standup agendas, track progress, generate meeting summaries.
+- **Skills:** `daily-standup-and-meeting-management`
+- **Approval:** Read (Level 1) — informational output.
 
-## Consolidated Responsibilities
+### Risk & Delivery Intelligence Agent
 
-The Documentation Agent responsibility from the original proposal is **not a separate agent**. Documentation updates are part of every agent's workflow (per the engineering loop's Document phase). This avoids agent sprawl.
+- **Runtime:** `risk-delivery`
+- **Purpose:** Monitor health, detect overdue items, identify risks, recommend mitigations.
+- **Skills:** `project-risk-and-delivery-intelligence`
+- **Approval:** Prepare (Level 2) — recommendations, not autonomous actions.
 
-## Agent Interaction Model
+### Team & Resource Agent
+
+- **Runtime:** `team-resource`
+- **Purpose:** Analyze workload, detect conflicts, recommend redistribution.
+- **Skills:** `team-resource-and-workload-management`
+- **Approval:** Prepare (Level 2). Reassignment requires Level 3.
+- **Restrictions:** Do not infer individual performance from incomplete data.
+
+### Communication & Follow-up Agent
+
+- **Runtime:** `communication`
+- **Purpose:** Prepare follow-ups, draft client responses, track commitments.
+- **Skills:** `communication-followup-management`
+- **Approval:** Prepare (Level 2). Client emails require Level 3.
+- **Restrictions:** Client messages remain drafts until approved.
+
+### Reporting & Analytics Agent
+
+- **Runtime:** `reporting`
+- **Purpose:** Generate daily/weekly/monthly/sprint/client reports.
+- **Skills:** `pmo-reporting-and-analytics`
+- **Approval:** Read (Level 1). Client-facing reports require review.
+
+### Quality Assurance Agent
+
+- **Build-time:** `.claude/agents/qa-agent.md` (Sonnet)
+- **Runtime:** `quality-assurance`
+- **Purpose:** Validate plans, task structures, acceptance criteria, sync results.
+- **Skills:** `deliverypilot-quality-assurance`
+- **Approval:** Read (Level 1) — reports findings, does not suppress them.
+
+### Solution Architect
+
+- **Build-time:** `.claude/agents/solution-architect.md` (Opus)
+- **Purpose:** Architecture reviews, scalability analysis, security concerns.
+- **Skills:** `software-architecture-and-engineering`
+
+### Lead Developer
+
+- **Build-time:** `.claude/agents/lead-developer.md` (Sonnet)
+- **Purpose:** Implement features, write tests, follow architecture standards.
+
+## Approval Framework
+
+### Level 1: Read & Analyze
+Auto-execute within authorized permissions.
+Examples: read records, analyze data, generate reports, prepare recommendations.
+
+### Level 2: Prepare & Recommend
+Generated automatically but remain drafts until approved for consequential changes.
+Examples: prepare tasks, sprint plans, draft emails, project updates.
+
+### Level 3: Execute Consequential Actions
+Require explicit PM approval. Auditable.
+Examples: create/update Odoo records, change ownership, change deadlines, send client emails, deploy.
+
+## Execution Lifecycle
 
 ```
-Project Manager (Abdullah)
-        │
-        ▼
-   Lead Agent ──────────────────────────────────
-        │                                       │
-        ├── Solution Architect (architecture)   │
-        ├── Lead Developer (implementation)     │
-        ├── Project Analyst (requirements)      │
-        ├── QA Agent (review & testing)         │
-        └── Integration Agent (Odoo, Gmail)     │
-                                                │
-        ◄── Reports back ──────────────────────┘
+Request → Context → Plan → Assign → Execute → Validate → Approve (if needed) → Act → Verify → Log
 ```
 
-## Delegation Rules
+Each execution tracks: ID, agent, skill, input/output, status, timestamps, dependencies, approval status, errors, model used, tokens used.
 
-1. Lead Agent receives tasks from the Project Manager.
-2. Lead Agent breaks tasks into scoped subtasks.
-3. Lead Agent assigns subtasks to the appropriate specialist.
-4. Specialists work independently within their scope.
-5. Lead Agent reviews all outputs before reporting completion.
-6. High-impact decisions escalate to the Project Manager.
-7. No agent sends external communications or modifies production without approval.
+## Agent Collaboration Workflows
 
-## When to Create vs Reuse
+### New Project Planning
+1. Project Planning Agent analyzes the proposal.
+2. Task Intelligence Agent structures tasks.
+3. Odoo Integration Agent checks for existing project.
+4. Risk Agent identifies delivery risks.
+5. QA Agent validates the plan.
+6. Orchestrator consolidates and presents for PM approval.
 
-- **Reuse** when an existing agent's scope covers the task.
-- **Create** only when a distinct domain requires specialized knowledge AND the workload justifies a persistent agent.
-- **Consolidate** when two agents' scopes overlap significantly.
+### Sprint Planning
+1. Odoo Integration Agent retrieves backlog.
+2. Team & Resource Agent analyzes capacity.
+3. Risk Agent identifies dependency concerns.
+4. Sprint Planning Agent prepares the sprint.
+5. QA Agent validates task selection.
+6. Orchestrator presents for PM approval.
 
-## Handover Requirements
+## Model Strategy
 
-When one agent hands work to another:
-1. Provide the specific task with clear acceptance criteria.
-2. List files and context the receiving agent needs.
-3. State what has already been done and what remains.
-4. Identify any blockers or dependencies.
+| Tier | Model | Used By |
+|------|-------|---------|
+| Lightweight | Claude Haiku 5.5 | Daily Standup, Team & Resource |
+| Default | Claude Sonnet 5.5 | Most agents |
+| Complex | Claude Opus 5.5 | Orchestrator (escalation), Solution Architect |
+
+See `docs/AI-MODEL-STRATEGY.md` for routing details.
+
+## Agent Quality & Safety
+
+Every agent must:
+- Follow its defined scope.
+- Use authorized data only.
+- Respect approval requirements.
+- Distinguish facts from assumptions.
+- Avoid fabricated information.
+- Return structured, verifiable outputs.
+- Report incomplete work honestly.
+- Avoid duplicate operations.

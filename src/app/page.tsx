@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 
 interface StagePipeline { name: string; count: number; }
 interface OverdueTask { id: number; name: string; projectName: string; deadline: string; priority: string; }
@@ -13,6 +14,17 @@ interface TeamMemberActivity {
 }
 interface SupportTicket { id: number; name: string; projectName: string; priority: string; deadline: string | null; }
 interface SupportTicketSummary { totalOpen: number; highPriority: number; recentTickets: SupportTicket[]; }
+interface ProjectStatus {
+  id: number; name: string; taskCount: number;
+  dateStart: string | null; dateEnd: string | null;
+  lastUpdateStatus: string; milestoneCount: number; milestoneReached: number;
+  milestoneProgress: number; nextMilestone: string | null; isMilestoneExceeded: boolean;
+}
+interface MilestoneSummary {
+  id: number; name: string; projectName: string;
+  deadline: string | null; isReached: boolean; isDeadlineExceeded: boolean;
+}
+interface AIInsight { type: "warning" | "info" | "success" | "critical"; title: string; description: string; }
 
 interface DashboardData {
   kpis: { totalProjects: number; inProgress: number; supportProjects: number; implementationProjects: number; atRiskProjects: number; };
@@ -25,24 +37,38 @@ interface DashboardData {
   yesterdayTasks: CompletedTask[];
   teamActivity: TeamMemberActivity[];
   supportTickets: SupportTicketSummary;
+  projects: ProjectStatus[];
+  milestones: MilestoneSummary[];
+  aiInsights: AIInsight[];
 }
 
+const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
+  on_track: { label: "On Track", color: "text-emerald-400", bg: "bg-emerald-500/20" },
+  at_risk: { label: "At Risk", color: "text-amber-400", bg: "bg-amber-500/20" },
+  off_track: { label: "Off Track", color: "text-red-400", bg: "bg-red-500/20" },
+  on_hold: { label: "On Hold", color: "text-slate-400", bg: "bg-slate-500/20" },
+  false: { label: "No Update", color: "text-slate-500", bg: "bg-slate-500/10" },
+  to_define: { label: "To Define", color: "text-slate-400", bg: "bg-slate-500/10" },
+};
+
 const STAGE_COLORS: Record<string, string> = {
-  New: "bg-slate-400", Planning: "bg-blue-500", Backlog: "bg-gray-500",
-  "In Progress": "bg-blue-600", "PM Review": "bg-orange-400", UAT: "bg-orange-500",
-  Deployment: "bg-emerald-500", "Post Deployment QA": "bg-teal-500", Cancelled: "bg-gray-400",
+  New: "#64748b", Planning: "#6366f1", Backlog: "#8b5cf6",
+  "In Progress": "#3b82f6", "PM Review": "#f59e0b", UAT: "#f97316",
+  Deployment: "#10b981", "Post Deployment QA": "#14b8a6", Cancelled: "#94a3b8",
 };
 
 export default function PMDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [activeTab, setActiveTab] = useState<"overview" | "team" | "projects">("overview");
+  const [expandedProject, setExpandedProject] = useState<number | null>(null);
 
   const loadData = useCallback(() => {
     setLoading(true);
     fetch("/api/odoo/dashboard")
       .then((r) => r.json())
-      .then((json) => { if (json.success) setData(json.data); else setError(json.error || "Failed to load"); })
+      .then((json) => { if (json.success) setData(json.data); else setError(json.error || "Failed"); })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, []);
@@ -51,10 +77,13 @@ export default function PMDashboard() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh]">
+      <div className="flex items-center justify-center min-h-[70vh]">
         <div className="text-center">
-          <div className="inline-block w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
-          <p className="mt-3 text-sm text-gray-500">Loading PM Command Center...</p>
+          <div className="relative w-16 h-16 mx-auto">
+            <div className="absolute inset-0 rounded-full border-4 border-indigo-500/20" />
+            <div className="absolute inset-0 rounded-full border-4 border-transparent border-t-indigo-500 animate-spin" />
+          </div>
+          <p className="mt-4 text-sm text-slate-400 animate-pulse">Syncing with Odoo...</p>
         </div>
       </div>
     );
@@ -62,9 +91,11 @@ export default function PMDashboard() {
 
   if (error) {
     return (
-      <div className="bg-red-50 border border-red-200 rounded-lg p-4 m-6">
-        <p className="text-sm text-red-700">{error}</p>
-        <button onClick={loadData} className="mt-2 text-sm text-red-600 underline">Retry</button>
+      <div className="bg-red-500/10 border border-red-500/30 rounded-2xl p-6 m-6 backdrop-blur-sm">
+        <p className="text-sm text-red-400">{error}</p>
+        <button onClick={loadData} className="mt-3 px-4 py-2 text-sm bg-red-500/20 text-red-300 rounded-lg hover:bg-red-500/30 transition-colors">
+          Retry Connection
+        </button>
       </div>
     );
   }
@@ -74,399 +105,591 @@ export default function PMDashboard() {
   const deliveryScore = data.kpis.totalProjects > 0
     ? Math.round(((data.kpis.totalProjects - data.kpis.atRiskProjects) / data.kpis.totalProjects) * 100) : 100;
   const totalActiveTasks = data.pipeline.reduce((sum, s) => sum + s.count, 0);
-
   const functionalTeam = (data.teamActivity || []).filter(m => m.role === "functional");
   const devTeam = (data.teamActivity || []).filter(m => m.role === "development");
   const mgmtTeam = (data.teamActivity || []).filter(m => m.role === "management");
   const allTeam = data.teamActivity || [];
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
+    <div className="space-y-6 animate-in fade-in duration-500">
+      {/* ── Header ── */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold text-gray-900">PM Command Center</h1>
-          <p className="text-xs text-gray-500 mt-0.5">Project Manager&apos;s daily decision-making view</p>
+          <h1 className="text-2xl font-bold bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
+            DeliveryPilot
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">PM Command Center &middot; Live Odoo Sync</p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-gray-400">Updated {data.updatedAt}</span>
-          <button onClick={loadData} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1 px-3 py-1.5 border border-gray-200 rounded-lg hover:bg-gray-50">
-            ↻ Refresh
+          <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500/10 border border-emerald-500/20 rounded-full">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="text-xs text-emerald-400">Live</span>
+          </div>
+          <span className="text-xs text-slate-500">{data.updatedAt}</span>
+          <button onClick={loadData}
+            className="px-3 py-1.5 text-xs text-slate-400 border border-slate-700 rounded-lg hover:bg-slate-800 hover:text-slate-200 transition-all duration-200 active:scale-95">
+            ↻ Sync
           </button>
         </div>
       </div>
 
-      {/* ═══ SECTION 1: Project Performance ═══ */}
+      {/* ── Tab Navigation ── */}
+      <div className="flex gap-1 p-1 bg-slate-800/50 rounded-xl border border-slate-700/50 w-fit">
+        {(["overview", "team", "projects"] as const).map(tab => (
+          <button key={tab} onClick={() => setActiveTab(tab)}
+            className={`px-4 py-2 text-xs font-medium rounded-lg transition-all duration-200 capitalize ${
+              activeTab === tab
+                ? "bg-indigo-500/20 text-indigo-300 shadow-sm shadow-indigo-500/10"
+                : "text-slate-500 hover:text-slate-300 hover:bg-slate-700/50"
+            }`}>
+            {tab}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "overview" && (
+        <OverviewTab data={data} deliveryScore={deliveryScore} totalActiveTasks={totalActiveTasks} />
+      )}
+      {activeTab === "team" && (
+        <TeamTab allTeam={allTeam} functionalTeam={functionalTeam} devTeam={devTeam} mgmtTeam={mgmtTeam} data={data} />
+      )}
+      {activeTab === "projects" && (
+        <ProjectsTab projects={data.projects} milestones={data.milestones}
+          expandedProject={expandedProject} setExpandedProject={setExpandedProject} />
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════
+   OVERVIEW TAB
+   ═══════════════════════════════════════ */
+
+function OverviewTab({ data, deliveryScore, totalActiveTasks }: {
+  data: DashboardData; deliveryScore: number; totalActiveTasks: number;
+}) {
+  return (
+    <div className="space-y-6">
+      {/* KPI Row */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-        <KPICard value={data.kpis.totalProjects} label="Total Projects" icon="📋" accent="blue" />
-        <KPICard value={data.kpis.inProgress} label="In Progress" icon="⚡" accent="purple" />
-        <KPICard value={data.kpis.implementationProjects} label="Implementation" icon="🏗" accent="indigo" />
-        <KPICard value={data.kpis.supportProjects} label="Support" icon="🔧" accent="green" />
-        <KPICard value={data.supportTickets?.totalOpen || 0} label="Support Tickets" icon="🎫" accent="amber" />
-        <KPICard value={data.kpis.atRiskProjects} label="At Risk" icon="⚠" accent="red" />
+        <KPICard value={data.kpis.totalProjects} label="Projects" gradient="from-indigo-500 to-blue-600" href="/projects" />
+        <KPICard value={data.kpis.inProgress} label="In Progress" gradient="from-blue-500 to-cyan-500" href="/sprint" />
+        <KPICard value={data.kpis.implementationProjects} label="Implementation" gradient="from-purple-500 to-indigo-600" />
+        <KPICard value={data.kpis.supportProjects} label="Support" gradient="from-emerald-500 to-teal-600" />
+        <KPICard value={data.supportTickets?.totalOpen || 0} label="Open Tickets" gradient="from-amber-500 to-orange-600" />
+        <KPICard value={data.kpis.atRiskProjects} label="At Risk" gradient="from-red-500 to-rose-600" href="/risks" />
       </div>
 
       {/* Delivery Health + Pipeline */}
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-col items-center justify-center">
-          <DeliveryRing score={deliveryScore} />
-          <div className="mt-2 grid grid-cols-3 gap-3 text-center w-full">
-            <div><p className="text-lg font-bold text-green-600">{data.completedYesterday}</p><p className="text-[10px] text-gray-500">Done Yesterday</p></div>
-            <div><p className="text-lg font-bold text-blue-600">{data.completedToday}</p><p className="text-[10px] text-gray-500">Done Today</p></div>
-            <div><p className="text-lg font-bold text-red-600">{data.alerts.overdue}</p><p className="text-[10px] text-gray-500">Overdue</p></div>
-          </div>
-        </div>
-        <div className="lg:col-span-3 bg-white rounded-xl border border-gray-200 shadow-sm p-5">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-sm font-semibold text-gray-900">Task Pipeline</span>
-            <span className="text-xs text-gray-400">{totalActiveTasks} active</span>
-          </div>
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {data.pipeline.map((stage) => (
-              <div key={stage.name} className="flex-shrink-0 min-w-[100px] bg-gray-50 rounded-lg p-3 border border-gray-100">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] font-medium text-gray-600 truncate">{stage.name}</span>
-                  <span className="text-base font-bold text-gray-900 ml-1">{stage.count}</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-1.5">
-                  <div className={`h-1.5 rounded-full ${STAGE_COLORS[stage.name] || "bg-gray-400"}`}
-                    style={{ width: `${totalActiveTasks > 0 ? Math.max((stage.count / totalActiveTasks) * 100, 4) : 0}%` }} />
-                </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-3">
+          <Card>
+            <div className="flex flex-col items-center py-2">
+              <DeliveryRing score={deliveryScore} />
+              <div className="mt-4 grid grid-cols-3 gap-4 w-full text-center">
+                <StatMini value={data.completedYesterday} label="Yesterday" color="text-emerald-400" />
+                <StatMini value={data.completedToday} label="Today" color="text-blue-400" />
+                <StatMini value={data.alerts.overdue} label="Overdue" color="text-red-400" />
               </div>
-            ))}
-          </div>
+            </div>
+          </Card>
         </div>
-      </div>
-
-      {/* ═══ SECTION 2: Team Priority — Functional vs Development ═══ */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <TeamRoleCard title="Functional Team" icon="📊" members={functionalTeam} color="blue" />
-        <TeamRoleCard title="Development Team" icon="💻" members={devTeam} color="purple" />
-      </div>
-
-      {/* Management / Leadership row */}
-      {mgmtTeam.length > 0 && (
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
-          <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-2">
-            <span>👔</span>
-            <span className="text-sm font-semibold text-gray-900">Leadership &amp; Management</span>
-            <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">{mgmtTeam.length}</span>
-          </div>
-          <div className="px-5 py-3">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {mgmtTeam.map(m => (
-                <div key={m.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50">
-                  <div className="w-9 h-9 rounded-full bg-gradient-to-br from-gray-500 to-gray-700 flex items-center justify-center text-white text-xs font-bold">
-                    {m.name.split(" ").map(w => w[0]).slice(0, 2).join("")}
+        <div className="lg:col-span-9">
+          <Card title="Task Pipeline" badge={`${totalActiveTasks} active`}>
+            <div className="grid grid-cols-3 md:grid-cols-5 lg:grid-cols-9 gap-2">
+              {data.pipeline.map((stage) => (
+                <Link key={stage.name} href="/sprint"
+                  className="group bg-slate-800/50 hover:bg-slate-700/50 border border-slate-700/50 hover:border-slate-600 rounded-xl p-3 transition-all duration-200 hover:scale-[1.02]">
+                  <div className="flex items-center gap-1.5 mb-2">
+                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: STAGE_COLORS[stage.name] || "#64748b" }} />
+                    <span className="text-[10px] font-medium text-slate-400 group-hover:text-slate-300 truncate">{stage.name}</span>
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 truncate">{m.name}</p>
-                    <p className="text-[10px] text-gray-500">{m.jobTitle || "Manager"}</p>
+                  <p className="text-xl font-bold text-white">{stage.count}</p>
+                  <div className="mt-2 w-full bg-slate-700/50 rounded-full h-1">
+                    <div className="h-1 rounded-full transition-all duration-500"
+                      style={{
+                        width: `${totalActiveTasks > 0 ? Math.max((stage.count / totalActiveTasks) * 100, 5) : 0}%`,
+                        backgroundColor: STAGE_COLORS[stage.name] || "#64748b",
+                      }} />
                   </div>
-                  <div className="text-right">
-                    <p className="text-sm font-bold text-gray-700">{m.activeTasks}</p>
-                    <p className="text-[10px] text-gray-400">tasks</p>
-                  </div>
-                </div>
+                </Link>
               ))}
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ═══ SECTION 3: What Was Done Yesterday & What's Happening Now ═══ */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Yesterday completions per person */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
-          <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-green-500">✅</span>
-              <span className="text-sm font-semibold text-gray-900">Completed Yesterday</span>
-              <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">{data.completedYesterday}</span>
-            </div>
-          </div>
-          <div className="px-5 py-3 max-h-80 overflow-y-auto">
-            {allTeam.filter(m => m.completedYesterday > 0).length > 0 ? (
-              <div className="space-y-3">
-                {allTeam.filter(m => m.completedYesterday > 0).sort((a, b) => b.completedYesterday - a.completedYesterday).map(m => (
-                  <div key={m.id} className="flex items-center gap-3">
-                    <div className="w-7 h-7 rounded-full bg-green-100 text-green-700 flex items-center justify-center text-[10px] font-bold">
-                      {m.name.split(" ").map(w => w[0]).slice(0, 2).join("")}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-gray-900 truncate">{m.name}</p>
-                      <p className="text-[10px] text-gray-500">{m.jobTitle}</p>
-                    </div>
-                    <span className="text-sm font-bold text-green-600">{m.completedYesterday} done</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-gray-400 text-center py-4">No completions recorded yesterday</p>
-            )}
-            {data.yesterdayTasks.length > 0 && (
-              <div className="mt-3 pt-3 border-t border-gray-100">
-                <p className="text-xs font-medium text-gray-500 mb-2">Task Details</p>
-                {data.yesterdayTasks.map(t => (
-                  <div key={t.id} className="flex items-center gap-2 py-1">
-                    <span className="text-green-400 text-xs">●</span>
-                    <p className="text-xs text-gray-700 truncate flex-1">{t.name}</p>
-                    <p className="text-[10px] text-gray-400 truncate max-w-[140px]">{t.projectName}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Currently working on */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
-          <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-blue-500">🔵</span>
-              <span className="text-sm font-semibold text-gray-900">Working on Right Now</span>
-              <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">
-                {allTeam.reduce((s, m) => s + m.inProgressTasks, 0)} tasks
-              </span>
-            </div>
-          </div>
-          <div className="px-5 py-3 max-h-80 overflow-y-auto">
-            {allTeam.filter(m => m.currentWork.length > 0).length > 0 ? (
-              <div className="space-y-4">
-                {allTeam.filter(m => m.currentWork.length > 0).map(m => (
-                  <div key={m.id}>
-                    <div className="flex items-center gap-2 mb-1.5">
-                      <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-[9px] font-bold">
-                        {m.name.split(" ").map(w => w[0]).slice(0, 2).join("")}
-                      </div>
-                      <span className="text-xs font-semibold text-gray-900">{m.name}</span>
-                      <span className="text-[10px] text-gray-400">{m.role}</span>
-                    </div>
-                    {m.currentWork.map(task => (
-                      <div key={task.id} className="ml-8 flex items-center gap-2 py-0.5">
-                        <span className="text-blue-400 text-xs">▸</span>
-                        <p className="text-xs text-gray-700 truncate flex-1">{task.name}</p>
-                        <p className="text-[10px] text-gray-400 truncate max-w-[120px]">{task.projectName}</p>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-sm text-gray-400 text-center py-4">No &quot;In Progress&quot; tasks right now</p>
-            )}
-          </div>
+          </Card>
         </div>
       </div>
 
-      {/* ═══ SECTION 4: Risk & Alerts ═══ */}
+      {/* AI Insights + Alerts + Support */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Biggest Risk */}
-        {data.biggestRisk && (
-          <div className="bg-red-50 rounded-xl border border-red-200 p-4">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-red-500">🔺</span>
-              <span className="text-sm font-semibold text-red-700">Biggest Risk</span>
-            </div>
-            <p className="text-sm text-red-600">{data.biggestRisk.name}</p>
-            <p className="text-xs text-red-500 mt-1">{data.biggestRisk.overdueCount} overdue tasks</p>
-          </div>
-        )}
-
-        {/* Quick Alerts */}
-        <div className="bg-amber-50 rounded-xl border border-amber-200 p-4">
-          <div className="flex items-center gap-2 mb-3">
-            <span>⚡</span>
-            <span className="text-sm font-semibold text-amber-700">PM Action Items</span>
-          </div>
-          <div className="space-y-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Overdue tasks</span>
-              <span className="font-bold text-red-600">{data.alerts.overdue}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">P1 priority</span>
-              <span className="font-bold text-orange-600">{data.alerts.priority1}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Deadlines this week</span>
-              <span className="font-bold text-amber-600">{data.alerts.deadlines7d}</span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Support tickets open</span>
-              <span className="font-bold text-blue-600">{data.supportTickets?.totalOpen || 0}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Support Tickets */}
-        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-4">
-          <div className="flex items-center gap-2 mb-3">
-            <span>🎫</span>
-            <span className="text-sm font-semibold text-gray-900">Support Tickets</span>
-            {(data.supportTickets?.highPriority || 0) > 0 && (
-              <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full">{data.supportTickets.highPriority} urgent</span>
+        {/* AI Insights */}
+        <Card title="AI Insights" icon="✦" className="lg:col-span-2">
+          <div className="space-y-3">
+            {(data.aiInsights || []).length > 0 ? (
+              data.aiInsights.map((insight, i) => (
+                <InsightRow key={i} insight={insight} />
+              ))
+            ) : (
+              <p className="text-sm text-slate-500 text-center py-6">No actionable insights right now</p>
             )}
           </div>
-          <div className="space-y-2 max-h-40 overflow-y-auto">
-            {(data.supportTickets?.recentTickets || []).length > 0 ? (
-              data.supportTickets.recentTickets.map(t => (
-                <div key={t.id} className="flex items-center gap-2 py-1">
-                  <span className={`text-xs ${t.priority === "1" ? "text-red-500" : "text-gray-400"}`}>●</span>
-                  <p className="text-xs text-gray-700 truncate flex-1">{t.name}</p>
-                  <p className="text-[10px] text-gray-400 truncate max-w-[100px]">{t.projectName}</p>
+        </Card>
+
+        {/* Quick Alerts */}
+        <Card title="Action Items" icon="⚡">
+          <div className="space-y-3">
+            <AlertRow label="Overdue Tasks" value={data.alerts.overdue} color="text-red-400" href="/overdue" />
+            <AlertRow label="P1 Priority" value={data.alerts.priority1} color="text-orange-400" />
+            <AlertRow label="Due This Week" value={data.alerts.deadlines7d} color="text-amber-400" />
+            <AlertRow label="Support Tickets" value={data.supportTickets?.totalOpen || 0} color="text-blue-400" />
+            {data.biggestRisk && (
+              <div className="mt-3 pt-3 border-t border-slate-700/50">
+                <p className="text-xs text-red-400 font-medium mb-1">Biggest Risk</p>
+                <p className="text-sm text-slate-300">{data.biggestRisk.name}</p>
+                <p className="text-xs text-red-400/70 mt-0.5">{data.biggestRisk.overdueCount} overdue tasks</p>
+              </div>
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {/* Milestones + Support Tickets */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Upcoming Milestones" icon="🎯" badge={`${(data.milestones || []).length}`}>
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1 custom-scrollbar">
+            {(data.milestones || []).length > 0 ? (
+              data.milestones.map(m => (
+                <div key={m.id} className="flex items-center gap-3 p-2.5 bg-slate-800/30 hover:bg-slate-700/30 rounded-xl border border-slate-700/30 hover:border-slate-600/50 transition-all duration-200 cursor-pointer group">
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                    m.isDeadlineExceeded ? "bg-red-500/20 text-red-400" : "bg-indigo-500/20 text-indigo-400"
+                  }`}>
+                    <span className="text-sm">{m.isDeadlineExceeded ? "⚠" : "◎"}</span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-slate-200 group-hover:text-white truncate transition-colors">{m.name}</p>
+                    <p className="text-xs text-slate-500">{m.projectName}</p>
+                  </div>
+                  {m.deadline && (
+                    <span className={`text-xs px-2 py-1 rounded-md ${
+                      m.isDeadlineExceeded ? "bg-red-500/10 text-red-400" : "bg-slate-700/50 text-slate-400"
+                    }`}>
+                      {m.deadline}
+                    </span>
+                  )}
                 </div>
               ))
             ) : (
-              <p className="text-xs text-gray-400 text-center py-2">No open support tickets</p>
+              <p className="text-sm text-slate-500 text-center py-6">All milestones are on track</p>
             )}
           </div>
-        </div>
-      </div>
+        </Card>
 
-      {/* Overdue Tasks Detail */}
-      <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
-        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
-          <div className="flex items-center gap-2">
-            <span className="text-amber-500">⚠</span>
-            <span className="text-sm font-semibold text-gray-900">Overdue Tasks</span>
-            <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full">{data.alerts.overdue}</span>
-          </div>
-          <a href="/overdue" className="text-xs text-blue-600 hover:underline">View all →</a>
-        </div>
-        <div className="px-5 py-3 max-h-56 overflow-y-auto">
-          {data.overdueTasks.length > 0 ? (
-            <div className="space-y-1.5">
-              {data.overdueTasks.map((task) => (
-                <div key={task.id} className="flex items-center gap-3 py-1.5 border-b border-gray-50 last:border-0">
-                  <span className={`text-sm ${task.priority === "1" ? "text-red-500" : "text-amber-400"}`}>●</span>
+        <Card title="Support Tickets" icon="🎫"
+          badge={data.supportTickets?.highPriority ? `${data.supportTickets.highPriority} urgent` : undefined}
+          badgeColor="red">
+          <div className="space-y-2 max-h-72 overflow-y-auto pr-1 custom-scrollbar">
+            {(data.supportTickets?.recentTickets || []).length > 0 ? (
+              data.supportTickets.recentTickets.map(t => (
+                <div key={t.id} className="flex items-center gap-3 p-2.5 bg-slate-800/30 hover:bg-slate-700/30 rounded-xl border border-slate-700/30 hover:border-slate-600/50 transition-all duration-200 cursor-pointer group">
+                  <div className={`w-2 h-2 rounded-full ${t.priority === "1" ? "bg-red-500" : "bg-slate-500"}`} />
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm text-gray-900 truncate">{task.name}</p>
-                    <p className="text-xs text-gray-400">{task.projectName}</p>
+                    <p className="text-sm text-slate-300 group-hover:text-white truncate transition-colors">{t.name}</p>
+                    <p className="text-xs text-slate-500">{t.projectName}</p>
                   </div>
-                  <span className="text-xs text-red-500 whitespace-nowrap">{task.deadline}</span>
+                  {t.deadline && <span className="text-xs text-slate-500">{t.deadline}</span>}
                 </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-gray-400 text-center py-4">No overdue tasks</p>
-          )}
-        </div>
+              ))
+            ) : (
+              <p className="text-sm text-slate-500 text-center py-6">No open support tickets</p>
+            )}
+          </div>
+        </Card>
       </div>
-    </div>
-  );
-}
 
-function KPICard({ value, label, icon, accent }: { value: number; label: string; icon: string; accent: string }) {
-  const accents: Record<string, string> = {
-    blue: "bg-blue-50 border-blue-200 text-blue-700",
-    purple: "bg-purple-50 border-purple-200 text-purple-700",
-    indigo: "bg-indigo-50 border-indigo-200 text-indigo-700",
-    green: "bg-green-50 border-green-200 text-green-700",
-    amber: "bg-amber-50 border-amber-200 text-amber-700",
-    red: "bg-red-50 border-red-200 text-red-700",
-  };
-  const cls = accents[accent] || accents.blue;
-  const textCls = cls.split(" ").find(c => c.startsWith("text-")) || "text-gray-700";
-
-  return (
-    <div className={`rounded-xl border p-4 ${cls}`}>
-      <div className="flex items-center justify-between mb-2">
-        <span className="text-lg">{icon}</span>
-      </div>
-      <p className={`text-2xl font-bold ${textCls}`}>{value}</p>
-      <p className="text-xs text-gray-600 mt-0.5">{label}</p>
-    </div>
-  );
-}
-
-function TeamRoleCard({ title, icon, members, color }: {
-  title: string; icon: string; members: TeamMemberActivity[]; color: string;
-}) {
-  const gradients: Record<string, string> = {
-    blue: "from-blue-500 to-blue-700",
-    purple: "from-purple-500 to-purple-700",
-  };
-  const totalActive = members.reduce((s, m) => s + m.activeTasks, 0);
-  const totalOverdue = members.reduce((s, m) => s + m.overdueTasks, 0);
-  const totalInProgress = members.reduce((s, m) => s + m.inProgressTasks, 0);
-
-  return (
-    <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
-      <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span>{icon}</span>
-          <span className="text-sm font-semibold text-gray-900">{title}</span>
-          <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">{members.length}</span>
-        </div>
-        <div className="flex gap-3 text-xs">
-          <span className="text-gray-500"><strong className="text-gray-900">{totalActive}</strong> active</span>
-          <span className="text-gray-500"><strong className="text-blue-600">{totalInProgress}</strong> in progress</span>
-          {totalOverdue > 0 && <span className="text-gray-500"><strong className="text-red-600">{totalOverdue}</strong> overdue</span>}
-        </div>
-      </div>
-      <div className="px-5 py-3">
-        {members.length > 0 ? (
-          <div className="space-y-3">
-            {members.map(m => (
-              <div key={m.id} className="flex items-center gap-3">
-                <div className={`w-9 h-9 rounded-full bg-gradient-to-br ${gradients[color]} flex items-center justify-center text-white text-xs font-bold`}>
-                  {m.name.split(" ").map(w => w[0]).slice(0, 2).join("")}
-                </div>
+      {/* Overdue Tasks */}
+      {data.overdueTasks.length > 0 && (
+        <Card title="Overdue Tasks" icon="⚠" badge={`${data.alerts.overdue}`} badgeColor="red">
+          <div className="space-y-1 max-h-56 overflow-y-auto pr-1 custom-scrollbar">
+            {data.overdueTasks.map((task) => (
+              <div key={task.id} className="flex items-center gap-3 py-2.5 px-3 hover:bg-slate-800/50 rounded-lg transition-colors cursor-pointer group">
+                <span className={`w-2 h-2 rounded-full ${task.priority === "1" ? "bg-red-500" : "bg-amber-500"}`} />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">{m.name}</p>
-                  <p className="text-[10px] text-gray-500">{m.jobTitle || title.replace(" Team", "")}</p>
-                  {m.currentWork.length > 0 && (
-                    <p className="text-[10px] text-blue-600 truncate mt-0.5">
-                      Working on: {m.currentWork[0].name}
-                    </p>
-                  )}
+                  <p className="text-sm text-slate-300 group-hover:text-white truncate transition-colors">{task.name}</p>
+                  <p className="text-xs text-slate-500">{task.projectName}</p>
                 </div>
-                <div className="flex gap-3 text-center">
-                  <div>
-                    <p className="text-sm font-bold text-gray-900">{m.activeTasks}</p>
-                    <p className="text-[9px] text-gray-400">active</p>
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-blue-600">{m.inProgressTasks}</p>
-                    <p className="text-[9px] text-gray-400">doing</p>
-                  </div>
-                  {m.overdueTasks > 0 && (
-                    <div>
-                      <p className="text-sm font-bold text-red-600">{m.overdueTasks}</p>
-                      <p className="text-[9px] text-gray-400">overdue</p>
-                    </div>
-                  )}
-                </div>
+                <span className="text-xs text-red-400/80 whitespace-nowrap">{task.deadline}</span>
               </div>
             ))}
           </div>
-        ) : (
-          <p className="text-sm text-gray-400 text-center py-4">No {title.toLowerCase()} members found</p>
-        )}
+          <Link href="/overdue" className="mt-3 block text-center text-xs text-indigo-400 hover:text-indigo-300 transition-colors py-2">
+            View all overdue tasks →
+          </Link>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════
+   TEAM TAB
+   ═══════════════════════════════════════ */
+
+function TeamTab({ allTeam, functionalTeam, devTeam, mgmtTeam, data }: {
+  allTeam: TeamMemberActivity[]; functionalTeam: TeamMemberActivity[];
+  devTeam: TeamMemberActivity[]; mgmtTeam: TeamMemberActivity[]; data: DashboardData;
+}) {
+  return (
+    <div className="space-y-6">
+      {/* Team Role Sections */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <TeamRoleCard title="Functional Team" icon="📊" members={functionalTeam} gradient="from-blue-500 to-cyan-500" />
+        <TeamRoleCard title="Development Team" icon="💻" members={devTeam} gradient="from-purple-500 to-pink-500" />
+      </div>
+
+      {mgmtTeam.length > 0 && (
+        <TeamRoleCard title="Leadership & Management" icon="👔" members={mgmtTeam} gradient="from-slate-400 to-slate-600" />
+      )}
+
+      {/* Yesterday + Now */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <Card title="Completed Yesterday" icon="✅" badge={`${data.completedYesterday}`} badgeColor="green">
+          <div className="space-y-2 max-h-80 overflow-y-auto pr-1 custom-scrollbar">
+            {allTeam.filter(m => m.completedYesterday > 0).sort((a, b) => b.completedYesterday - a.completedYesterday).map(m => (
+              <div key={m.id} className="flex items-center gap-3 p-2.5 hover:bg-slate-800/50 rounded-xl transition-colors">
+                <Avatar name={m.name} gradient="from-emerald-500 to-teal-600" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-slate-200">{m.name}</p>
+                  <p className="text-xs text-slate-500">{m.jobTitle}</p>
+                </div>
+                <span className="text-sm font-bold text-emerald-400">{m.completedYesterday}</span>
+              </div>
+            ))}
+            {allTeam.filter(m => m.completedYesterday > 0).length === 0 && (
+              <p className="text-sm text-slate-500 text-center py-6">No completions yesterday</p>
+            )}
+            {data.yesterdayTasks.length > 0 && (
+              <div className="mt-3 pt-3 border-t border-slate-700/50">
+                <p className="text-xs font-medium text-slate-500 mb-2">Task Details</p>
+                {data.yesterdayTasks.map(t => (
+                  <div key={t.id} className="flex items-center gap-2 py-1.5">
+                    <span className="text-emerald-500 text-xs">●</span>
+                    <p className="text-xs text-slate-400 truncate flex-1">{t.name}</p>
+                    <p className="text-[10px] text-slate-600 truncate max-w-[140px]">{t.projectName}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Card>
+
+        <Card title="Working on Right Now" icon="🔵" badge={`${allTeam.reduce((s, m) => s + m.inProgressTasks, 0)} tasks`}>
+          <div className="space-y-3 max-h-80 overflow-y-auto pr-1 custom-scrollbar">
+            {allTeam.filter(m => m.currentWork.length > 0).map(m => (
+              <div key={m.id}>
+                <div className="flex items-center gap-2 mb-1.5">
+                  <Avatar name={m.name} size="sm" gradient="from-blue-500 to-indigo-600" />
+                  <span className="text-xs font-semibold text-slate-300">{m.name}</span>
+                  <span className="text-[10px] text-slate-600 capitalize">{m.role}</span>
+                </div>
+                {m.currentWork.map(task => (
+                  <div key={task.id} className="ml-8 flex items-center gap-2 py-1">
+                    <span className="text-blue-400 text-xs">▸</span>
+                    <p className="text-xs text-slate-400 truncate flex-1">{task.name}</p>
+                    <p className="text-[10px] text-slate-600 truncate max-w-[120px]">{task.projectName}</p>
+                  </div>
+                ))}
+              </div>
+            ))}
+            {allTeam.filter(m => m.currentWork.length > 0).length === 0 && (
+              <p className="text-sm text-slate-500 text-center py-6">No in-progress tasks right now</p>
+            )}
+          </div>
+        </Card>
       </div>
     </div>
   );
 }
 
-function DeliveryRing({ score }: { score: number }) {
-  const radius = 36;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (score / 100) * circumference;
-  const color = score >= 90 ? "#22c55e" : score >= 70 ? "#f59e0b" : "#ef4444";
+/* ═══════════════════════════════════════
+   PROJECTS TAB
+   ═══════════════════════════════════════ */
+
+function ProjectsTab({ projects, milestones, expandedProject, setExpandedProject }: {
+  projects: ProjectStatus[]; milestones: MilestoneSummary[];
+  expandedProject: number | null; setExpandedProject: (id: number | null) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      {(projects || []).map(proj => {
+        const isExpanded = expandedProject === proj.id;
+        const statusCfg = STATUS_CONFIG[proj.lastUpdateStatus] || STATUS_CONFIG["false"];
+        const projMilestones = milestones.filter(m => m.projectName === proj.name);
+
+        return (
+          <div key={proj.id}
+            className={`bg-slate-800/30 border rounded-2xl transition-all duration-300 overflow-hidden cursor-pointer ${
+              isExpanded ? "border-indigo-500/40 shadow-lg shadow-indigo-500/5" : "border-slate-700/50 hover:border-slate-600"
+            }`}
+            onClick={() => setExpandedProject(isExpanded ? null : proj.id)}>
+            <div className="p-5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500/20 to-purple-500/20 border border-indigo-500/20 flex items-center justify-center">
+                    <span className="text-indigo-400 text-sm font-bold">{proj.name.charAt(0)}</span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-semibold text-white truncate">{proj.name}</h3>
+                      <span className={`text-[10px] px-2 py-0.5 rounded-full ${statusCfg.bg} ${statusCfg.color}`}>
+                        {statusCfg.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-4 mt-1">
+                      <span className="text-xs text-slate-500">{proj.taskCount} tasks</span>
+                      {proj.dateStart && <span className="text-xs text-slate-500">Started {proj.dateStart}</span>}
+                      {proj.dateEnd && <span className="text-xs text-slate-500">Due {proj.dateEnd}</span>}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-4">
+                  {proj.milestoneCount > 0 && (
+                    <div className="text-right">
+                      <div className="flex items-center gap-2">
+                        <div className="w-20 bg-slate-700/50 rounded-full h-1.5">
+                          <div className="h-1.5 rounded-full bg-indigo-500 transition-all duration-500"
+                            style={{ width: `${proj.milestoneProgress}%` }} />
+                        </div>
+                        <span className="text-xs text-slate-400">{proj.milestoneReached}/{proj.milestoneCount}</span>
+                      </div>
+                      <p className="text-[10px] text-slate-500 mt-0.5">milestones</p>
+                    </div>
+                  )}
+                  <span className={`text-slate-500 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`}>
+                    ▾
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {isExpanded && (
+              <div className="px-5 pb-5 border-t border-slate-700/30 pt-4 animate-in slide-in-from-top-2 duration-200"
+                onClick={e => e.stopPropagation()}>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+                  <MiniStat label="Tasks" value={proj.taskCount} />
+                  <MiniStat label="Milestones" value={`${proj.milestoneReached}/${proj.milestoneCount}`} />
+                  <MiniStat label="Progress" value={`${Math.round(proj.milestoneProgress)}%`} />
+                  <MiniStat label="Next Milestone" value={proj.nextMilestone || "—"} isText />
+                </div>
+                {projMilestones.length > 0 && (
+                  <div>
+                    <p className="text-xs font-medium text-slate-500 mb-2">Upcoming Milestones</p>
+                    <div className="space-y-1.5">
+                      {projMilestones.map(m => (
+                        <div key={m.id} className="flex items-center gap-2 py-1.5 px-2 bg-slate-800/50 rounded-lg">
+                          <span className={`w-1.5 h-1.5 rounded-full ${m.isDeadlineExceeded ? "bg-red-500" : "bg-indigo-500"}`} />
+                          <span className="text-xs text-slate-300 flex-1 truncate">{m.name}</span>
+                          {m.deadline && <span className="text-xs text-slate-500">{m.deadline}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {proj.isMilestoneExceeded && (
+                  <div className="mt-3 p-2.5 bg-red-500/10 border border-red-500/20 rounded-lg">
+                    <p className="text-xs text-red-400">⚠ This project has exceeded milestone deadline(s)</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {(projects || []).length === 0 && (
+        <p className="text-sm text-slate-500 text-center py-12">No projects found</p>
+      )}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════
+   SHARED COMPONENTS
+   ═══════════════════════════════════════ */
+
+function Card({ title, icon, badge, badgeColor, children, className }: {
+  title?: string; icon?: string; badge?: string; badgeColor?: string;
+  children: React.ReactNode; className?: string;
+}) {
+  const badgeColors: Record<string, string> = {
+    red: "bg-red-500/15 text-red-400 border-red-500/20",
+    green: "bg-emerald-500/15 text-emerald-400 border-emerald-500/20",
+    default: "bg-slate-700/50 text-slate-400 border-slate-600/50",
+  };
+  const bc = badgeColors[badgeColor || "default"] || badgeColors.default;
 
   return (
-    <div className="relative w-24 h-24">
-      <svg className="w-24 h-24 -rotate-90" viewBox="0 0 80 80">
-        <circle cx="40" cy="40" r={radius} stroke="#e5e7eb" strokeWidth="6" fill="none" />
-        <circle cx="40" cy="40" r={radius} stroke={color} strokeWidth="6" fill="none"
+    <div className={`bg-slate-800/20 border border-slate-700/50 rounded-2xl backdrop-blur-sm ${className || ""}`}>
+      {title && (
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-700/30">
+          <div className="flex items-center gap-2">
+            {icon && <span className="text-sm">{icon}</span>}
+            <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
+          </div>
+          {badge && (
+            <span className={`text-xs px-2.5 py-1 rounded-full border ${bc}`}>{badge}</span>
+          )}
+        </div>
+      )}
+      <div className="p-5">{children}</div>
+    </div>
+  );
+}
+
+function KPICard({ value, label, gradient, href }: { value: number; label: string; gradient: string; href?: string }) {
+  const inner = (
+    <div className={`group relative overflow-hidden rounded-2xl p-4 bg-gradient-to-br ${gradient} transition-all duration-300 hover:scale-[1.03] hover:shadow-lg cursor-pointer`}>
+      <div className="absolute inset-0 bg-black/20" />
+      <div className="relative">
+        <p className="text-3xl font-bold text-white">{value}</p>
+        <p className="text-xs text-white/70 mt-1 font-medium">{label}</p>
+      </div>
+      <div className="absolute -bottom-4 -right-4 w-16 h-16 rounded-full bg-white/5" />
+    </div>
+  );
+  return href ? <Link href={href}>{inner}</Link> : inner;
+}
+
+function DeliveryRing({ score }: { score: number }) {
+  const radius = 44;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (score / 100) * circumference;
+  const color = score >= 90 ? "#10b981" : score >= 70 ? "#f59e0b" : "#ef4444";
+
+  return (
+    <div className="relative w-28 h-28">
+      <svg className="w-28 h-28 -rotate-90" viewBox="0 0 100 100">
+        <circle cx="50" cy="50" r={radius} stroke="rgba(100,116,139,0.2)" strokeWidth="8" fill="none" />
+        <circle cx="50" cy="50" r={radius} stroke={color} strokeWidth="8" fill="none"
           strokeLinecap="round" strokeDasharray={circumference} strokeDashoffset={offset}
-          className="transition-all duration-1000 ease-out" />
+          className="transition-all duration-1000 ease-out" style={{ filter: `drop-shadow(0 0 6px ${color}40)` }} />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-lg font-bold" style={{ color }}>{score}%</span>
-        <span className="text-[10px] text-gray-500">Delivery</span>
+        <span className="text-2xl font-bold text-white">{score}%</span>
+        <span className="text-[10px] text-slate-500 font-medium">Delivery Health</span>
       </div>
+    </div>
+  );
+}
+
+function StatMini({ value, label, color }: { value: number; label: string; color: string }) {
+  return (
+    <div>
+      <p className={`text-lg font-bold ${color}`}>{value}</p>
+      <p className="text-[10px] text-slate-500">{label}</p>
+    </div>
+  );
+}
+
+function Avatar({ name, size, gradient }: { name: string; size?: "sm"; gradient: string }) {
+  const initials = name.split(" ").map(w => w[0]).slice(0, 2).join("");
+  const sz = size === "sm" ? "w-6 h-6 text-[9px]" : "w-9 h-9 text-xs";
+  return (
+    <div className={`${sz} rounded-full bg-gradient-to-br ${gradient} flex items-center justify-center text-white font-bold`}>
+      {initials}
+    </div>
+  );
+}
+
+function TeamRoleCard({ title, icon, members, gradient }: {
+  title: string; icon: string; members: TeamMemberActivity[]; gradient: string;
+}) {
+  const totalActive = members.reduce((s, m) => s + m.activeTasks, 0);
+  const totalInProgress = members.reduce((s, m) => s + m.inProgressTasks, 0);
+  const totalOverdue = members.reduce((s, m) => s + m.overdueTasks, 0);
+
+  return (
+    <Card title={title} icon={icon} badge={`${members.length} members`}>
+      <div className="flex gap-4 mb-4 text-xs">
+        <span className="text-slate-500"><strong className="text-slate-300">{totalActive}</strong> active</span>
+        <span className="text-slate-500"><strong className="text-blue-400">{totalInProgress}</strong> in progress</span>
+        {totalOverdue > 0 && <span className="text-slate-500"><strong className="text-red-400">{totalOverdue}</strong> overdue</span>}
+      </div>
+      {members.length > 0 ? (
+        <div className="space-y-2">
+          {members.map(m => (
+            <Link key={m.id} href="/team"
+              className="flex items-center gap-3 p-2.5 hover:bg-slate-700/30 rounded-xl transition-all duration-200 group">
+              <Avatar name={m.name} gradient={gradient} />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-slate-200 group-hover:text-white truncate transition-colors">{m.name}</p>
+                <p className="text-[10px] text-slate-500">{m.jobTitle || title.replace(" Team", "").replace("Leadership & ", "")}</p>
+                {m.currentWork.length > 0 && (
+                  <p className="text-[10px] text-blue-400 truncate mt-0.5">
+                    Working on: {m.currentWork[0].name}
+                  </p>
+                )}
+              </div>
+              <div className="flex gap-3 text-center">
+                <div>
+                  <p className="text-sm font-bold text-slate-300">{m.activeTasks}</p>
+                  <p className="text-[9px] text-slate-600">active</p>
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-blue-400">{m.inProgressTasks}</p>
+                  <p className="text-[9px] text-slate-600">doing</p>
+                </div>
+                {m.overdueTasks > 0 && (
+                  <div>
+                    <p className="text-sm font-bold text-red-400">{m.overdueTasks}</p>
+                    <p className="text-[9px] text-slate-600">late</p>
+                  </div>
+                )}
+              </div>
+            </Link>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm text-slate-500 text-center py-4">No team members in this role</p>
+      )}
+    </Card>
+  );
+}
+
+function InsightRow({ insight }: { insight: AIInsight }) {
+  const config: Record<string, { icon: string; border: string; bg: string; text: string }> = {
+    critical: { icon: "🔴", border: "border-red-500/30", bg: "bg-red-500/5", text: "text-red-400" },
+    warning: { icon: "🟡", border: "border-amber-500/30", bg: "bg-amber-500/5", text: "text-amber-400" },
+    info: { icon: "🔵", border: "border-blue-500/30", bg: "bg-blue-500/5", text: "text-blue-400" },
+    success: { icon: "🟢", border: "border-emerald-500/30", bg: "bg-emerald-500/5", text: "text-emerald-400" },
+  };
+  const c = config[insight.type] || config.info;
+
+  return (
+    <div className={`p-3.5 rounded-xl border ${c.border} ${c.bg} transition-all duration-200 hover:scale-[1.01]`}>
+      <div className="flex items-start gap-3">
+        <span className="text-sm mt-0.5">{c.icon}</span>
+        <div>
+          <p className={`text-sm font-medium ${c.text}`}>{insight.title}</p>
+          <p className="text-xs text-slate-400 mt-1 leading-relaxed">{insight.description}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AlertRow({ label, value, color, href }: { label: string; value: number; color: string; href?: string }) {
+  const inner = (
+    <div className="flex justify-between items-center py-2 px-1 hover:bg-slate-800/30 rounded-lg transition-colors cursor-pointer group">
+      <span className="text-sm text-slate-400 group-hover:text-slate-300 transition-colors">{label}</span>
+      <span className={`text-sm font-bold ${color}`}>{value}</span>
+    </div>
+  );
+  return href ? <Link href={href}>{inner}</Link> : inner;
+}
+
+function MiniStat({ label, value, isText }: { label: string; value: string | number; isText?: boolean }) {
+  return (
+    <div className="bg-slate-800/50 rounded-xl p-3 border border-slate-700/30">
+      <p className="text-[10px] text-slate-500 mb-1">{label}</p>
+      <p className={`${isText ? "text-xs" : "text-lg font-bold"} text-slate-200 truncate`}>{value}</p>
     </div>
   );
 }

@@ -102,34 +102,29 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-60 bg-gray-900 text-white min-h-screen flex flex-col">
-      <div className="p-4 border-b border-gray-700 flex items-center gap-3">
-        <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-sm font-bold">
+    <aside className="w-60 bg-slate-900/80 backdrop-blur-xl border-r border-slate-800 text-white min-h-screen flex flex-col">
+      <div className="p-4 border-b border-slate-800 flex items-center gap-3">
+        <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-sm font-bold shadow-lg shadow-indigo-500/20">
           D
         </div>
         <div>
-          <h1 className="text-sm font-bold leading-tight">DeliveryPilot</h1>
-          <p className="text-[10px] text-gray-400">Executive Dashboard</p>
+          <h1 className="text-sm font-bold leading-tight bg-gradient-to-r from-indigo-400 to-purple-400 bg-clip-text text-transparent">DeliveryPilot</h1>
+          <p className="text-[10px] text-slate-500">PMO Dashboard</p>
         </div>
       </div>
 
-      <nav className="flex-1 py-2 overflow-y-auto scrollbar-thin">
+      <nav className="flex-1 py-2 overflow-y-auto custom-scrollbar">
         {sections.map((section) => {
           const isCollapsed = collapsed[section.label];
-          const hasActive = section.items.some(
-            (item) =>
-              pathname === item.href ||
-              (item.href !== "/" && pathname.startsWith(item.href))
-          );
 
           return (
             <div key={section.label} className="mb-1">
               <button
                 onClick={() => toggle(section.label)}
-                className="w-full flex items-center justify-between px-4 py-1.5 text-[10px] font-semibold text-gray-500 tracking-wider hover:text-gray-300 transition-colors"
+                className="w-full flex items-center justify-between px-4 py-1.5 text-[10px] font-semibold text-slate-600 tracking-wider hover:text-slate-400 transition-colors"
               >
                 <span>{section.label}</span>
-                <span className="text-gray-600 text-[10px]">
+                <span className="text-slate-700 text-[10px]">
                   {isCollapsed ? "›" : "⌄"}
                 </span>
               </button>
@@ -144,10 +139,10 @@ export default function Sidebar() {
                       <Link
                         key={item.href}
                         href={item.href}
-                        className={`flex items-center gap-2.5 px-4 py-[7px] text-[13px] transition-colors ${
+                        className={`flex items-center gap-2.5 px-4 py-[7px] text-[13px] transition-all duration-200 ${
                           isActive
-                            ? "bg-blue-600 text-white"
-                            : "text-gray-300 hover:bg-gray-800 hover:text-white"
+                            ? "bg-indigo-500/15 text-indigo-300 border-r-2 border-indigo-400"
+                            : "text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
                         }`}
                       >
                         <span className="text-sm w-5 text-center">{item.icon}</span>
@@ -162,14 +157,14 @@ export default function Sidebar() {
         })}
       </nav>
 
-      <div className="p-3 border-t border-gray-700">
+      <div className="p-3 border-t border-slate-800">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center text-[10px] font-bold text-white">
+          <div className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-[10px] font-bold text-white shadow-sm">
             MA
           </div>
           <div>
-            <div className="text-xs text-gray-300">Abdullah&apos;s Workspace</div>
-            <div className="text-[10px] text-gray-500">PM &middot; Admin</div>
+            <div className="text-xs text-slate-300">Abdullah&apos;s Workspace</div>
+            <div className="text-[10px] text-slate-600">PM &middot; Admin</div>
           </div>
         </div>
       </div>

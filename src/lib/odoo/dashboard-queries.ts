@@ -233,6 +233,109 @@ export async function fetchTeamMembers(): Promise<TeamMember[]> {
   }));
 }
 
+export interface TeamMemberActivity {
+  id: number;
+  name: string;
+  jobTitle: string;
+  role: "functional" | "development" | "management";
+  activeTasks: number;
+  inProgressTasks: number;
+  overdueTasks: number;
+  completedYesterday: number;
+  currentWork: { id: number; name: string; projectName: string }[];
+}
+
+export interface SupportTicketSummary {
+  totalOpen: number;
+  highPriority: number;
+  recentTickets: { id: number; name: string; projectName: string; priority: string; deadline: string | null }[];
+}
+
+const FUNCTIONAL_KEYWORDS = ["functional", "consultant", "account"];
+const DEV_KEYWORDS = ["develop", "engineer", "programmer", "tech lead"];
+
+function classifyRole(jobTitle: string): "functional" | "development" | "management" {
+  const lower = (jobTitle || "").toLowerCase();
+  if (DEV_KEYWORDS.some(k => lower.includes(k))) return "development";
+  if (FUNCTIONAL_KEYWORDS.some(k => lower.includes(k))) return "functional";
+  return "management";
+}
+
+export async function fetchTeamActivity(): Promise<TeamMemberActivity[]> {
+  const client = getOdooClient();
+  if (!client) return [];
+
+  const users = await client.searchRead(
+    "res.users",
+    [["share", "=", false]],
+    ["id", "name", "job_title"],
+    30, 0,
+  );
+  if (!Array.isArray(users)) return [];
+
+  const t = today();
+  const y = daysAgo(1);
+  const results: TeamMemberActivity[] = [];
+
+  for (const u of users) {
+    const uid = u.id as number;
+    const [activeTasks, inProgressTasks, overdueTasks, completedYesterday, currentWorkRaw] = await Promise.all([
+      client.execute("project.task", "search_count", [[["user_ids", "in", [uid]], ["stage_id.fold", "=", false]]]) as Promise<number>,
+      client.execute("project.task", "search_count", [[["user_ids", "in", [uid]], ["stage_id.name", "=", "In Progress"]]]) as Promise<number>,
+      client.execute("project.task", "search_count", [[["user_ids", "in", [uid]], ["date_deadline", "<", t], ["stage_id.fold", "=", false]]]) as Promise<number>,
+      client.execute("project.task", "search_count", [[["user_ids", "in", [uid]], ["date_last_stage_update", ">=", y + " 00:00:00"], ["date_last_stage_update", "<=", y + " 23:59:59"], ["stage_id.fold", "=", true]]]) as Promise<number>,
+      client.searchRead("project.task",
+        [["user_ids", "in", [uid]], ["stage_id.name", "=", "In Progress"]],
+        ["id", "name", "project_id"], 5, 0) as Promise<Record<string, unknown>[]>,
+    ]);
+
+    results.push({
+      id: uid,
+      name: u.name as string,
+      jobTitle: (u.job_title as string) || "",
+      role: classifyRole((u.job_title as string) || ""),
+      activeTasks,
+      inProgressTasks,
+      overdueTasks,
+      completedYesterday,
+      currentWork: (Array.isArray(currentWorkRaw) ? currentWorkRaw : []).map(r => ({
+        id: r.id as number,
+        name: r.name as string,
+        projectName: Array.isArray(r.project_id) ? (r.project_id as [number, string])[1] : "No project",
+      })),
+    });
+  }
+
+  return results;
+}
+
+export async function fetchSupportTickets(): Promise<SupportTicketSummary> {
+  const client = getOdooClient();
+  if (!client) return { totalOpen: 0, highPriority: 0, recentTickets: [] };
+
+  const t = today();
+  const [totalOpen, highPriority, recentRaw] = await Promise.all([
+    countTasks([["project_id.name", "ilike", "Support"], ["stage_id.fold", "=", false]]),
+    countTasks([["project_id.name", "ilike", "Support"], ["stage_id.fold", "=", false], ["priority", "=", "1"]]),
+    client.searchRead("project.task",
+      [["project_id.name", "ilike", "Support"], ["stage_id.fold", "=", false]],
+      ["id", "name", "project_id", "priority", "date_deadline"],
+      10, 0) as Promise<Record<string, unknown>[]>,
+  ]);
+
+  return {
+    totalOpen,
+    highPriority,
+    recentTickets: (Array.isArray(recentRaw) ? recentRaw : []).map(r => ({
+      id: r.id as number,
+      name: r.name as string,
+      projectName: Array.isArray(r.project_id) ? (r.project_id as [number, string])[1] : "No project",
+      priority: (r.priority as string) || "0",
+      deadline: (r.date_deadline as string) || null,
+    })),
+  };
+}
+
 export async function fetchExecutiveDashboard(): Promise<ExecutiveDashboardData> {
   const [kpis, pipeline, alerts, biggestRisk, completions, overdueTasks] = await Promise.all([
     fetchProjectKPIs(),

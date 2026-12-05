@@ -1,18 +1,20 @@
-import { fetchExecutiveDashboard, fetchYesterdayCompletions, fetchTeamMembers } from "@/lib/odoo/dashboard-queries";
+import { fetchExecutiveDashboard, fetchYesterdayCompletions, fetchTeamActivity, fetchSupportTickets } from "@/lib/odoo/dashboard-queries";
 import { success, handleError } from "@/lib/api-helpers";
 
 export async function GET() {
   try {
-    const [dashboard, completions, team] = await Promise.all([
+    const [dashboard, completions, teamActivity, supportTickets] = await Promise.all([
       fetchExecutiveDashboard(),
       fetchYesterdayCompletions(),
-      fetchTeamMembers(),
+      fetchTeamActivity(),
+      fetchSupportTickets(),
     ]);
 
     return success({
       ...dashboard,
       yesterdayTasks: completions,
-      team,
+      teamActivity,
+      supportTickets,
     });
   } catch (error) {
     return handleError(error);
